@@ -12,11 +12,12 @@ use serde::Deserialize;
 /// To customize, build from `Default`:
 ///
 /// ```no_run
-/// let mut cfg = fount::system::Config::default();
+/// use fount::system;
+/// let mut cfg = system::Config::default();
 /// cfg.dirs.push("/my/extra/font/dir".into());         // add
 /// cfg.dirs = vec!["/only/scan/this".into()];          // replace
 /// cfg.exclude.push("Comic Sans MS".into());           // filter
-/// fount::system::discover(&cfg);
+/// system::discover(&cfg);
 /// ```
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -52,6 +53,9 @@ pub struct Font {
     pub path: PathBuf,
     /// Index within a `.ttc` collection (0 for standalone files).
     pub index: u32,
+    /// Whether the face advertises itself as monospaced (post table's
+    /// `isFixedPitch`).
+    pub is_monospace: bool,
 }
 
 // OpenType name table IDs.
@@ -233,7 +237,7 @@ pub fn default_dirs() -> Vec<PathBuf> {
 /// Discover system fonts, filtered by the given configuration.
 ///
 /// This is a blocking operation (directory traversal + font parsing).
-/// Wrap in `tokio::task::spawn_blocking` if calling from async context.
+/// Run discovery on a blocking task when calling from an async context.
 pub fn discover(config: &Config) -> Vec<Font> {
     let allowlist: Vec<&str> = if config.include.is_empty() {
         #[cfg(target_os = "macos")]
@@ -275,7 +279,8 @@ pub fn discover(config: &Config) -> Vec<Font> {
 
 /// Load the raw bytes of a system font file.
 pub async fn load(font: &Font) -> Result<Vec<u8>, crate::Error> {
-    Ok(tokio::fs::read(&font.path).await?)
+    let path = font.path.clone();
+    Ok(blocking::unblock(move || std::fs::read(path)).await?)
 }
 
 /// List just the unique family names from a set of discovered fonts.
@@ -328,6 +333,7 @@ fn parse_font_file(path: &Path, index: u32, fonts: &mut Vec<Font>) {
             style,
             path: path.to_owned(),
             index,
+            is_monospace: face.is_monospaced(),
         });
     }
 }
@@ -355,6 +361,7 @@ fn parse_collection(path: &Path, fonts: &mut Vec<Font>) {
                 style,
                 path: path.to_owned(),
                 index: i,
+                is_monospace: face.is_monospaced(),
             });
         }
     }

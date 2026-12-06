@@ -1,6 +1,15 @@
 /// Errors that can occur during font operations.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum Error {
+    #[error("font registration failed: {0}")]
+    Font(String),
+
+    #[error("font family is absent from the bundled catalog: {family}")]
+    UnknownFamily { family: String },
+
+    #[error("downloaded data is not a TrueType or OpenType font: {family}")]
+    InvalidFont { family: String },
+
     #[error("HTTP request failed: {0}")]
     Http(String),
 
@@ -20,12 +29,21 @@ pub enum Error {
     NoFontUrls { family: String },
 }
 
+#[cfg(all(feature = "google", target_arch = "wasm32"))]
 impl From<reqwest::Error> for Error {
     fn from(e: reqwest::Error) -> Self {
         Self::Http(e.to_string())
     }
 }
 
+#[cfg(all(feature = "google", not(target_arch = "wasm32")))]
+impl From<ureq::Error> for Error {
+    fn from(e: ureq::Error) -> Self {
+        Self::Http(e.to_string())
+    }
+}
+
+#[cfg(feature = "google")]
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {
         Self::Json(e.to_string())
@@ -38,6 +56,7 @@ impl From<std::io::Error> for Error {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl From<toml::de::Error> for Error {
     fn from(e: toml::de::Error) -> Self {
         Self::Config(e.to_string())
