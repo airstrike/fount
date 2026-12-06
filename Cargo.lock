@@ -904,6 +904,7 @@ version = "0.2.0"
 dependencies = [
  "blocking",
  "dirs",
+ "futures-lite",
  "iced_core",
  "reqwest",
  "serde",

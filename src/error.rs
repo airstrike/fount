@@ -13,6 +13,11 @@ pub enum Error {
     #[error("HTTP request failed: {0}")]
     Http(String),
 
+    /// The transport the application passed refused or failed the request,
+    /// for its own reason.
+    #[error("the transport refused the request: {0}")]
+    Transport(std::sync::Arc<dyn std::error::Error + Send + Sync>),
+
     #[error("JSON parsing failed: {0}")]
     Json(String),
 
@@ -29,14 +34,14 @@ pub enum Error {
     NoFontUrls { family: String },
 }
 
-#[cfg(all(feature = "google", target_arch = "wasm32"))]
+#[cfg(all(feature = "client", target_arch = "wasm32"))]
 impl From<reqwest::Error> for Error {
     fn from(e: reqwest::Error) -> Self {
         Self::Http(e.to_string())
     }
 }
 
-#[cfg(all(feature = "google", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "client", not(target_arch = "wasm32")))]
 impl From<ureq::Error> for Error {
     fn from(e: ureq::Error) -> Self {
         Self::Http(e.to_string())
@@ -47,6 +52,13 @@ impl From<ureq::Error> for Error {
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {
         Self::Json(e.to_string())
+    }
+}
+
+impl Error {
+    /// A transport's refusal or failure, for the reason it gives.
+    pub fn transport(reason: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::Transport(std::sync::Arc::new(reason))
     }
 }
 

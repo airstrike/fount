@@ -98,9 +98,13 @@ enum Message {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let task = Task::future(fount::google::catalog(
-            fount::google::DEFAULT_CATALOG_MAX_AGE,
-        ))
+        let task = Task::future(async {
+            fount::google::catalog(
+                &fount::google::Client::new(),
+                fount::google::DEFAULT_CATALOG_MAX_AGE,
+            )
+            .await
+        })
         .map(|r| Message::CatalogLoaded(r.map_err(|e| e.to_string())));
         (App::Loading(Loading::default()), task)
     }
@@ -138,11 +142,11 @@ impl Loading {
         match message {
             Message::CatalogLoaded(Ok(catalog)) => {
                 let owned = catalog.clone();
-                let task =
-                    Task::future(
-                        async move { fount::google::load(REMOTE_FAMILY, Some(&owned)).await },
-                    )
-                    .map(|r| Message::FontDownloaded(r.map_err(|e| e.to_string())));
+                let task = Task::future(async move {
+                    fount::google::load(&fount::google::Client::new(), REMOTE_FAMILY, Some(&owned))
+                        .await
+                })
+                .map(|r| Message::FontDownloaded(r.map_err(|e| e.to_string())));
                 self.catalog = Some(catalog);
                 task
             }

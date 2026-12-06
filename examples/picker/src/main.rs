@@ -127,9 +127,13 @@ impl Picker {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let catalog_task = Task::future(fount::google::catalog(
-            fount::google::DEFAULT_CATALOG_MAX_AGE,
-        ))
+        let catalog_task = Task::future(async {
+            fount::google::catalog(
+                &fount::google::Client::new(),
+                fount::google::DEFAULT_CATALOG_MAX_AGE,
+            )
+            .await
+        })
         .map(Message::CatalogLoaded);
 
         // Discovery is blocking I/O. Keep it off the executor's threads.
@@ -319,25 +323,25 @@ impl Picker {
 
                 let n = name.clone();
                 let catalog = self.fount.google_catalog().cloned();
-                Task::future(async move { fount::google::load(&name, catalog.as_ref()).await })
-                    .then(move |result| {
-                        let n = n.clone();
-                        match result {
-                            Ok(bytes_list) => Task::batch(bytes_list.into_iter().map({
+                Task::future(async move {
+                    fount::google::load(&fount::google::Client::new(), &name, catalog.as_ref())
+                        .await
+                })
+                .then(move |result| {
+                    let n = n.clone();
+                    match result {
+                        Ok(bytes_list) => Task::batch(bytes_list.into_iter().map({
+                            let n = n.clone();
+                            move |bytes| {
                                 let n = n.clone();
-                                move |bytes| {
-                                    let n = n.clone();
-                                    iced::font::load(bytes).map(move |r| {
-                                        Message::FontLoaded(
-                                            n.clone(),
-                                            r.map_err(|e| format!("{e:?}")),
-                                        )
-                                    })
-                                }
-                            })),
-                            Err(e) => Task::done(Message::FontLoaded(n, Err(e.to_string()))),
-                        }
-                    })
+                                iced::font::load(bytes).map(move |r| {
+                                    Message::FontLoaded(n.clone(), r.map_err(|e| format!("{e:?}")))
+                                })
+                            }
+                        })),
+                        Err(e) => Task::done(Message::FontLoaded(n, Err(e.to_string()))),
+                    }
+                })
             }
             Message::FontLoaded(name, result) => {
                 // Only pay attention to loads for the *current* selection.

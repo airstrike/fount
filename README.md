@@ -66,19 +66,27 @@ contexts, run it on a blocking thread, as the picker example does with
 ### Google Fonts catalog and on-demand loading
 
 Fetch the full catalog (cached on disk for 7 days by default) and then load
-individual families by name:
+individual families by name. Every request goes through the `google::Fetch`
+you pass; the default `client` feature supplies `google::Client`, fount's own:
 
 ```rust
 use fount::google;
 
-let catalog = google::catalog(google::DEFAULT_CATALOG_MAX_AGE).await?;
+let client = google::Client::new();
+let catalog = google::catalog(&client, google::DEFAULT_CATALOG_MAX_AGE).await?;
 
 // Load just the variants this family actually publishes
-let bytes = google::load("Inter", Some(&catalog)).await?;
+let bytes = google::load(&client, "Inter", Some(&catalog)).await?;
 
 // Or request specific weights/italics directly
-let bytes = google::load_variants("Inter", &["400", "700", "400i"]).await?;
+let bytes = google::load_variants(&client, "Inter", &["400", "700", "400i"]).await?;
 ```
+
+An application that routes or governs its traffic implements `google::Fetch`
+itself (one `get(url)` returning the body, sent with `google::USER_AGENT`) and
+turns `client` off with `default-features = false, features = ["google"]`. A
+transport that refuses a request reads as a failed download: the catalog falls
+back to its cache or the bundled snapshot, and cached faces still load.
 
 Variant keys follow Google's CSS2 conventions: `"400"`, `"700"`, `"400i"`,
 `"700i"`, etc. Variable-range files (`100..900.ttf`) are detected in the cache

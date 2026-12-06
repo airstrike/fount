@@ -40,18 +40,10 @@ fn urls(family: &str) -> Result<Vec<String>, Error> {
 
 /// Browsers fetch complete TrueType families, including variable and italic faces.
 #[cfg(target_arch = "wasm32")]
-pub(super) async fn load(family: &str) -> Result<Vec<Vec<u8>>, Error> {
-    let client = reqwest::Client::new();
+pub(super) async fn load(fetch: &impl super::Fetch, family: &str) -> Result<Vec<Vec<u8>>, Error> {
     let mut faces = Vec::new();
     for url in urls(family)? {
-        let bytes = client
-            .get(url)
-            .send()
-            .await?
-            .error_for_status()?
-            .bytes()
-            .await?
-            .to_vec();
+        let bytes = fetch.get(&url).await?;
         if !supported(&bytes) {
             return Err(Error::InvalidFont {
                 family: family.to_owned(),

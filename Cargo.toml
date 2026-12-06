@@ -10,12 +10,16 @@ license = "MIT"
 repository = "https://github.com/airstrike/fount"
 
 [features]
-default = ["google"]
-# Google Fonts integration — catalog browsing and on-demand font downloads.
-# Pulls in an HTTP client (ureq natively, reqwest in browsers) and JSON
-# parsing (serde_json). Disable with `default-features = false` for
+default = ["google", "client"]
+# Google Fonts integration — catalog browsing and on-demand font downloads
+# through a transport the application passes, with JSON parsing
+# (serde_json). Disable with `default-features = false` for
 # system-fonts-only builds.
-google = ["dep:reqwest", "dep:ureq", "dep:serde_json"]
+google = ["dep:serde_json"]
+# fount's own HTTP client for Google Fonts, `google::Client`: ureq natively,
+# reqwest in browsers. Applications that pass their own transport turn it
+# off.
+client = ["google", "dep:reqwest", "dep:ureq"]
 # Discover fonts bundled with Microsoft Office apps (e.g. Aptos, Calibri,
 # Cambria). These fonts ship inside per-app resource directories rather
 # than the OS font folders, so opting in scans those locations in addition
@@ -47,4 +51,5 @@ iced_core = { git = "https://github.com/airstrike/iced", branch = "dev" }
 cosmic-text = { git = "https://github.com/airstrike/cosmic-text", branch = "dev" }
 
 [dev-dependencies]
+futures-lite = "2"
 tempfile = "3.27.0"

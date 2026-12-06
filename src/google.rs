@@ -1,22 +1,28 @@
 //! Google Fonts integration — catalog browsing and on-demand font loading.
 //!
 //! Fonts are downloaded from public Google Fonts endpoints (no API key needed)
-//! and cached to disk at `{cache_dir}/fount/google/`.
+//! through a [`Fetch`] the caller passes, and cached to disk at
+//! `{cache_dir}/fount/google/`. The `client` feature supplies [`Client`],
+//! fount's own.
 
 pub mod catalog;
 pub mod family;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod cache;
+#[cfg(feature = "client")]
+mod client;
 #[cfg(any(not(target_arch = "wasm32"), test))]
 pub(crate) mod css;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) mod fetch;
+mod fetch;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web;
 
 pub use catalog::Catalog;
+#[cfg(feature = "client")]
+pub use client::Client;
 pub use family::{Axis, Category, Family, Variants};
+pub use fetch::{BODY_LIMIT, Fetch, USER_AGENT};
 
 use std::time::Duration;
 
@@ -49,14 +55,15 @@ impl Default for Config {
 /// Default max age for cached catalog metadata (7 days).
 pub const DEFAULT_CATALOG_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// Fetch the native catalog with a disk cache, or use the bundled web snapshot.
-/// Network/cache failures fall back to the complete bundled catalog. Bundled
-/// families missing from a valid older cache are added without replacing its entries.
-pub async fn catalog(max_age: Duration) -> Result<Catalog, Error> {
+/// Fetch the native catalog through `fetch` with a disk cache, or use the
+/// bundled web snapshot. Network/cache failures fall back to the complete
+/// bundled catalog. Bundled families missing from a valid older cache are
+/// added without replacing its entries.
+pub async fn catalog(fetch: &impl Fetch, max_age: Duration) -> Result<Catalog, Error> {
     let bundled = snapshot()?;
     #[cfg(not(target_arch = "wasm32"))]
     {
-        match blocking::unblock(move || cache::load_or_fetch_metadata(max_age))
+        match cache::load_or_fetch_metadata(fetch, max_age)
             .await
             .and_then(|raw| catalog::parse(&raw))
         {
@@ -68,7 +75,7 @@ pub async fn catalog(max_age: Duration) -> Result<Catalog, Error> {
         }
     }
     #[cfg(target_arch = "wasm32")]
-    let _ = max_age;
+    let _ = (fetch, max_age);
     Ok(bundled)
 }
 
@@ -92,15 +99,20 @@ pub fn snapshot() -> Result<Catalog, Error> {
 ///
 /// Returns raw font file bytes for each variant. The caller is responsible
 /// for registering them with iced through its font-loading task.
-pub async fn load(family: &str, catalog: Option<&Catalog>) -> Result<Vec<Vec<u8>>, Error> {
+pub async fn load(
+    fetch: &impl Fetch,
+    family: &str,
+    catalog: Option<&Catalog>,
+) -> Result<Vec<Vec<u8>>, Error> {
     let variants = catalog
         .and_then(|c| c.get(family))
         .map(|f| f.variant_keys())
         .unwrap_or_else(|| vec!["400".into(), "700".into(), "400i".into(), "700i".into()]);
-    load_variants(family, &variants).await
+    load_variants(fetch, family, &variants).await
 }
 
-/// Load specific variants of a font family.
+/// Load specific variants of a font family, downloading the uncached ones
+/// through `fetch`.
 ///
 /// Variant keys follow Google Fonts conventions: `"400"`, `"700"`,
 /// `"400i"` (italic), `"700i"`, etc.
@@ -110,21 +122,21 @@ pub async fn load(family: &str, catalog: Option<&Catalog>) -> Result<Vec<Vec<u8>
 /// Accepts string-like variants. Browser builds load every available face in
 /// the family, including the requested weights and styles.
 pub async fn load_variants<V: AsRef<str>>(
+    fetch: &impl Fetch,
     family: &str,
     variants: &[V],
 ) -> Result<Vec<Vec<u8>>, Error> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let family = family.to_owned();
         let variants: Vec<String> = variants.iter().map(|v| v.as_ref().to_owned()).collect();
-        blocking::unblock(move || cache::load_or_fetch_fonts(&family, &variants)).await
+        cache::load_or_fetch_fonts(fetch, family, variants).await
     }
     #[cfg(target_arch = "wasm32")]
     {
         // Browser sources are full TrueType files; load the whole family so
         // variable weights and italic faces remain available to iced.
         let _ = variants;
-        web::load(family).await
+        web::load(fetch, family).await
     }
 }
 
